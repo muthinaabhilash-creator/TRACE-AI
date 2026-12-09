@@ -1,0 +1,658 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // 1. Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Primitive Security Helpers
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        request.auth.token.email == 'muthinaabhilash@gmail.com'
+      );
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isBoundedString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isStringList(val, maxItems) {
+      return val is list && val.size() <= maxItems && (val.size() == 0 || (val[0] is string && val[0].size() <= 200));
+    }
+
+    // 3. Entity Validation Blueprints (Synchronized with firebase-blueprint.json)
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'email', 'photoUrl', 'createdAt', 'updatedAt']) &&
+        data.uid == userId &&
+        isValidId(data.uid) &&
+        isBoundedString(data.displayName, 1, 100) &&
+        isBoundedString(data.email, 3, 200) &&
+        (!('photoUrl' in data) || (
+          isBoundedString(data.photoUrl, 0, 500) &&
+          (data.photoUrl == '' || data.photoUrl.matches('^https://.*'))
+        )) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidUserPrivateContact(data, userId) {
+      return data.keys().hasAll(['userId', 'preferredContact', 'updatedAt']) &&
+        data.keys().hasOnly(['userId', 'preferredContact', 'preferredHandoffZone', 'updatedAt']) &&
+        data.userId == userId &&
+        isValidId(data.userId) &&
+        isBoundedString(data.preferredContact, 3, 240) &&
+        (!('preferredHandoffZone' in data) || isBoundedString(data.preferredHandoffZone, 0, 160)) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidFingerprint(fp) {
+      return fp is map &&
+        fp.keys().hasAll([
+          'category', 'primaryColor', 'secondaryColors', 'shape',
+          'visibleBrand', 'accessories', 'distinctiveMarks', 'uncertainties',
+          'userConfirmed', 'analysisConfidence', 'modelUsed'
+        ]) &&
+        fp.keys().hasOnly([
+          'category', 'primaryColor', 'secondaryColors', 'shape',
+          'visibleBrand', 'accessories', 'distinctiveMarks', 'uncertainties',
+          'userConfirmed', 'analysisConfidence', 'modelUsed'
+        ]) &&
+        isBoundedString(fp.category, 1, 40) &&
+        isBoundedString(fp.primaryColor, 1, 40) &&
+        isStringList(fp.secondaryColors, 5) &&
+        isBoundedString(fp.shape, 1, 80) &&
+        isBoundedString(fp.visibleBrand, 1, 80) &&
+        isStringList(fp.accessories, 8) &&
+        isStringList(fp.distinctiveMarks, 10) &&
+        isStringList(fp.uncertainties, 8) &&
+        fp.userConfirmed is bool &&
+        fp.analysisConfidence in ['high', 'medium', 'low'] &&
+        isBoundedString(fp.modelUsed, 1, 60);
+    }
+
+    function isValidCoordinates(coords) {
+      return coords is map &&
+        coords.keys().hasAll(['lat', 'lng']) &&
+        coords.keys().hasOnly(['lat', 'lng']) &&
+        coords.lat is number && coords.lat >= -90 && coords.lat <= 90 &&
+        coords.lng is number && coords.lng >= -180 && coords.lng <= 180;
+    }
+
+    function isValidVisualComparison(vc) {
+      return vc is map &&
+        vc.keys().hasAll(['summary', 'visualConsistencies', 'visualDiscrepancies', 'visualUncertainties', 'modelUsed']) &&
+        vc.keys().hasOnly(['summary', 'visualConsistencies', 'visualDiscrepancies', 'visualUncertainties', 'modelUsed']) &&
+        isBoundedString(vc.summary, 1, 800) &&
+        isStringList(vc.visualConsistencies, 8) &&
+        isStringList(vc.visualDiscrepancies, 8) &&
+        isStringList(vc.visualUncertainties, 8) &&
+        isBoundedString(vc.modelUsed, 1, 60);
+    }
+
+    function isValidItemReport(data, reportId) {
+      return data.keys().hasAll([
+          'id', 'reportType', 'ownerId', 'ownerAlias', 'title', 'category',
+          'description', 'eventDate', 'approximateLocation', 'locationZone',
+          'publicIdentifyingMarks', 'fingerprint', 'hasPrivateVerification',
+          'status', 'flagCount', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'reportType', 'ownerId', 'ownerAlias', 'title', 'category',
+          'description', 'eventDate', 'approximateLocation', 'locationZone',
+          'publicIdentifyingMarks', 'imagePreviewUrl', 'fingerprint', 'coordinates',
+          'hasPrivateVerification', 'verificationQuestions', 'sealedVerificationEnvelope',
+          'status', 'flagCount', 'moderationNotes', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id == reportId &&
+        isValidId(data.id) &&
+        data.reportType in ['lost', 'found'] &&
+        isValidId(data.ownerId) &&
+        isBoundedString(data.ownerAlias, 1, 60) &&
+        isBoundedString(data.title, 3, 120) &&
+        data.category in ['electronics', 'bags', 'wallets_ids', 'keys', 'accessories', 'drinkware', 'documents', 'other'] &&
+        isBoundedString(data.description, 10, 1200) &&
+        isBoundedString(data.eventDate, 8, 40) &&
+        isBoundedString(data.approximateLocation, 2, 160) &&
+        isBoundedString(data.locationZone, 2, 80) &&
+        isStringList(data.publicIdentifyingMarks, 10) &&
+        (!('imagePreviewUrl' in data) || (
+          isBoundedString(data.imagePreviewUrl, 0, 90000) &&
+          (data.imagePreviewUrl == '' || data.imagePreviewUrl.matches('^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$'))
+        )) &&
+        isValidFingerprint(data.fingerprint) &&
+        (!('coordinates' in data) || isValidCoordinates(data.coordinates)) &&
+        data.hasPrivateVerification is bool &&
+        (!('verificationQuestions' in data) || (
+          data.verificationQuestions is list && data.verificationQuestions.size() <= 5 &&
+          (data.verificationQuestions.size() == 0 || data.verificationQuestions[0] is map)
+        )) &&
+        (!('sealedVerificationEnvelope' in data) || isBoundedString(data.sealedVerificationEnvelope, 0, 4500)) &&
+        data.status in ['open', 'matched', 'verifying', 'consented', 'recovered', 'flagged', 'removed'] &&
+        data.flagCount is int && data.flagCount >= 0 && data.flagCount <= 1000 &&
+        (!('moderationNotes' in data) || isBoundedString(data.moderationNotes, 0, 500)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPrivateVerificationDetails(data, reportId) {
+      return data.keys().hasAll(['ownerId', 'reportId', 'privateMarks', 'privateNotes', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'reportId', 'privateMarks', 'privateNotes', 'createdAt', 'updatedAt']) &&
+        data.ownerId == request.auth.uid &&
+        data.reportId == reportId &&
+        isValidId(data.ownerId) &&
+        isValidId(data.reportId) &&
+        isStringList(data.privateMarks, 8) &&
+        isBoundedString(data.privateNotes, 0, 1000) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidScoreBreakdown(sb) {
+      return sb is map &&
+        sb.keys().hasAll([
+          'categoryScore', 'visualAttributeScore', 'marksScore',
+          'locationScore', 'timeScore', 'contradictionPenalty'
+        ]) &&
+        sb.keys().hasOnly([
+          'categoryScore', 'visualAttributeScore', 'marksScore',
+          'locationScore', 'timeScore', 'contradictionPenalty'
+        ]) &&
+        sb.categoryScore is number && sb.categoryScore >= 0 && sb.categoryScore <= 100 &&
+        sb.visualAttributeScore is number && sb.visualAttributeScore >= 0 && sb.visualAttributeScore <= 100 &&
+        sb.marksScore is number && sb.marksScore >= 0 && sb.marksScore <= 100 &&
+        sb.locationScore is number && sb.locationScore >= 0 && sb.locationScore <= 100 &&
+        sb.timeScore is number && sb.timeScore >= 0 && sb.timeScore <= 100 &&
+        sb.contradictionPenalty is number && sb.contradictionPenalty >= 0 && sb.contradictionPenalty <= 100;
+    }
+
+    function isValidCandidateMatch(data, matchId) {
+      return data.keys().hasAll([
+          'id', 'lostReportId', 'foundReportId', 'lostOwnerId', 'foundOwnerId',
+          'createdBy', 'lostTitle', 'foundTitle', 'score', 'band', 'scoreBreakdown',
+          'matchingSignals', 'contradictions', 'uncertainties', 'explanation',
+          'stage', 'verificationQuestions', 'verificationAttempts', 'verificationStatus',
+          'lostOwnerConsent', 'foundOwnerConsent', 'agentSummary', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'lostReportId', 'foundReportId', 'lostOwnerId', 'foundOwnerId',
+          'createdBy', 'lostTitle', 'foundTitle', 'score', 'band', 'scoreBreakdown',
+          'matchingSignals', 'contradictions', 'uncertainties', 'explanation', 'visualComparison',
+          'stage', 'verificationSourceReportId', 'verificationQuestions', 'sealedAnswerEnvelope',
+          'verificationAttempts', 'verificationStatus', 'verificationSummary', 'verificationSignature',
+          'lostOwnerConsent', 'foundOwnerConsent', 'agentSummary', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id == matchId &&
+        isValidId(data.id) &&
+        isValidId(data.lostReportId) &&
+        isValidId(data.foundReportId) &&
+        isValidId(data.lostOwnerId) &&
+        isValidId(data.foundOwnerId) &&
+        isValidId(data.createdBy) &&
+        isBoundedString(data.lostTitle, 1, 120) &&
+        isBoundedString(data.foundTitle, 1, 120) &&
+        data.score is number && data.score >= 0 && data.score <= 100 &&
+        data.band in ['strong_candidate', 'moderate_candidate', 'uncertain', 'contradicted'] &&
+        isValidScoreBreakdown(data.scoreBreakdown) &&
+        isStringList(data.matchingSignals, 10) &&
+        isStringList(data.contradictions, 10) &&
+        isStringList(data.uncertainties, 10) &&
+        isBoundedString(data.explanation, 1, 1200) &&
+        (!('visualComparison' in data) || isValidVisualComparison(data.visualComparison)) &&
+        data.stage in [
+          'candidate', 'verification_requested', 'verification_passed',
+          'verification_failed', 'awaiting_consent', 'handoff_ready',
+          'recovered', 'dismissed'
+        ] &&
+        (!('verificationSourceReportId' in data) || isValidId(data.verificationSourceReportId)) &&
+        data.verificationQuestions is list && data.verificationQuestions.size() <= 5 &&
+        (data.verificationQuestions.size() == 0 || data.verificationQuestions[0] is map) &&
+        (!('sealedAnswerEnvelope' in data) || isBoundedString(data.sealedAnswerEnvelope, 0, 4500)) &&
+        data.verificationAttempts is int && data.verificationAttempts >= 0 && data.verificationAttempts <= 5 &&
+        data.verificationStatus in ['none', 'pending', 'passed', 'failed'] &&
+        (!('verificationSummary' in data) || isBoundedString(data.verificationSummary, 0, 600)) &&
+        (!('verificationSignature' in data) || isBoundedString(data.verificationSignature, 0, 200)) &&
+        data.lostOwnerConsent is bool &&
+        data.foundOwnerConsent is bool &&
+        isBoundedString(data.agentSummary, 0, 1000) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidMatchHandoffContact(data, matchId, participantId) {
+      return data.keys().hasAll(['participantId', 'matchId', 'contactDetails', 'updatedAt']) &&
+        data.keys().hasOnly(['participantId', 'matchId', 'contactDetails', 'handoffNote', 'updatedAt']) &&
+        data.participantId == participantId &&
+        data.participantId == request.auth.uid &&
+        data.matchId == matchId &&
+        isBoundedString(data.contactDetails, 3, 240) &&
+        (!('handoffNote' in data) || isBoundedString(data.handoffNote, 0, 400)) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAgentEvent(data, matchId) {
+      return data.keys().hasAll(['matchId', 'actorId', 'toolName', 'actionSummary', 'stageAfter', 'createdAt']) &&
+        data.keys().hasOnly(['matchId', 'actorId', 'toolName', 'actionSummary', 'stageAfter', 'createdAt']) &&
+        data.matchId == matchId &&
+        data.actorId == request.auth.uid &&
+        isValidId(data.matchId) &&
+        isValidId(data.actorId) &&
+        isBoundedString(data.toolName, 1, 64) &&
+        isBoundedString(data.actionSummary, 1, 400) &&
+        isBoundedString(data.stageAfter, 1, 40) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidNotification(data, notificationId) {
+      return data.keys().hasAll(['id', 'recipientId', 'senderId', 'type', 'title', 'message', 'read', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'recipientId', 'senderId', 'matchId', 'reportId', 'type', 'title', 'message', 'read', 'createdAt', 'updatedAt']) &&
+        data.id == notificationId &&
+        isValidId(data.id) &&
+        isValidId(data.recipientId) &&
+        isValidId(data.senderId) &&
+        (!('matchId' in data) || isBoundedString(data.matchId, 0, 128)) &&
+        (!('reportId' in data) || isBoundedString(data.reportId, 0, 128)) &&
+        data.type in ['match_found', 'verification_requested', 'verification_passed', 'consent_requested', 'handoff_ready', 'moderation_alert'] &&
+        isBoundedString(data.title, 1, 140) &&
+        isBoundedString(data.message, 1, 600) &&
+        data.read is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidModerationFlag(data, flagId) {
+      return data.keys().hasAll(['id', 'reportId', 'reporterId', 'reason', 'details', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'reportId', 'reporterId', 'reason', 'details', 'status', 'adminDecision', 'createdAt', 'updatedAt']) &&
+        data.id == flagId &&
+        isValidId(data.id) &&
+        isValidId(data.reportId) &&
+        isValidId(data.reporterId) &&
+        data.reason in ['suspicious_claim', 'duplicate_spam', 'inappropriate_image', 'false_report', 'pii_exposure'] &&
+        isBoundedString(data.details, 5, 600) &&
+        data.status in ['open', 'reviewed', 'dismissed', 'action_taken'] &&
+        (!('adminDecision' in data) || isBoundedString(data.adminDecision, 0, 500)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // 4. Collection Rules
+
+    // Users & Isolated Private Contact
+    match /users/{userId} {
+      allow get: if isVerifiedUser() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isVerifiedUser() && isValidId(userId) && isOwner(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser() && isValidId(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (isOwner(userId) || isAdmin()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoUrl', 'updatedAt']);
+      allow delete: if false;
+
+      match /private/{docId} {
+        allow get: if isVerifiedUser() && isValidId(userId) && docId == 'contact' && (isOwner(userId) || isAdmin());
+        allow list: if false;
+        allow create, update: if isVerifiedUser() && isValidId(userId) && docId == 'contact' &&
+          isOwner(userId) &&
+          isValidUserPrivateContact(incoming(), userId) &&
+          incoming().updatedAt == request.time;
+        allow delete: if false;
+      }
+    }
+
+    // Admin Registry (Protected from Self-Assignment)
+    match /admins/{adminUid} {
+      allow get: if isVerifiedUser() && isValidId(adminUid) && (isOwner(adminUid) || isAdmin());
+      allow list: if isAdmin();
+      allow create, update, delete: if false;
+    }
+
+    // Lost & Found Item Reports
+    match /reports/{reportId} {
+      allow get: if isVerifiedUser() && isValidId(reportId) && (
+        existing().status in ['open', 'matched', 'verifying', 'consented', 'recovered'] ||
+        existing().ownerId == request.auth.uid ||
+        isAdmin()
+      );
+      allow list: if isVerifiedUser() && (
+        resource.data.status in ['open', 'matched', 'verifying'] ||
+        resource.data.ownerId == request.auth.uid ||
+        isAdmin()
+      );
+      allow create: if isVerifiedUser() && isValidId(reportId) &&
+        isValidItemReport(incoming(), reportId) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().status == 'open' &&
+        incoming().flagCount == 0 &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser() && isValidId(reportId) &&
+        isValidItemReport(incoming(), reportId) &&
+        incoming().id == existing().id &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().reportType == existing().reportType &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          // Tier 1: Admin Moderation Override
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'flagCount', 'moderationNotes', 'updatedAt'])) ||
+          // Tier 2: Owner updates details or recovery stage (blocked if removed)
+          (existing().ownerId == request.auth.uid &&
+            existing().status != 'removed' &&
+            incoming().status in ['open', 'matched', 'verifying', 'consented', 'recovered'] &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'description', 'approximateLocation', 'locationZone',
+              'publicIdentifyingMarks', 'fingerprint', 'status', 'updatedAt'
+            ]))
+        );
+      allow delete: if isValidId(reportId) && isAdmin();
+
+      // Strictly Owner-Only Private Verification Details (Hidden from Finders)
+      match /private/{docId} {
+        allow get: if isVerifiedUser() && isValidId(reportId) && docId == 'verification' && (
+          isAdmin() ||
+          get(/databases/$(database)/documents/reports/$(reportId)).data.ownerId == request.auth.uid
+        );
+        allow list: if false;
+        allow create: if isVerifiedUser() && isValidId(reportId) && docId == 'verification' &&
+          isValidPrivateVerificationDetails(incoming(), reportId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/reports/$(reportId)) &&
+          get(/databases/$(database)/documents/reports/$(reportId)).data.ownerId == request.auth.uid;
+        allow update: if isVerifiedUser() && isValidId(reportId) && docId == 'verification' &&
+          isValidPrivateVerificationDetails(incoming(), reportId) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().reportId == existing().reportId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['privateMarks', 'privateNotes', 'updatedAt']) &&
+          get(/databases/$(database)/documents/reports/$(reportId)).data.ownerId == request.auth.uid;
+        allow delete: if false;
+      }
+    }
+
+    // Candidate Matches & Controlled Recovery Workflow
+    match /matches/{matchId} {
+      allow get: if isVerifiedUser() && isValidId(matchId) && (
+        existing().lostOwnerId == request.auth.uid ||
+        existing().foundOwnerId == request.auth.uid ||
+        isAdmin()
+      );
+      allow list: if isVerifiedUser() && (
+        resource.data.lostOwnerId == request.auth.uid ||
+        resource.data.foundOwnerId == request.auth.uid ||
+        isAdmin()
+      );
+      allow create: if isVerifiedUser() && isValidId(matchId) &&
+        isValidCandidateMatch(incoming(), matchId) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().lostReportId != incoming().foundReportId &&
+        (incoming().lostOwnerId == request.auth.uid || incoming().foundOwnerId == request.auth.uid) &&
+        incoming().stage in ['candidate', 'verification_requested'] &&
+        incoming().verificationAttempts == 0 &&
+        incoming().verificationStatus in ['none', 'pending'] &&
+        (incoming().verificationStatus != 'pending' || (
+          incoming().verificationQuestions.size() > 0 &&
+          'sealedAnswerEnvelope' in incoming() &&
+          incoming().sealedAnswerEnvelope.size() >= 20
+        )) &&
+        (!('verificationSourceReportId' in incoming()) ||
+          incoming().verificationSourceReportId in [incoming().lostReportId, incoming().foundReportId]) &&
+        incoming().lostOwnerConsent == false &&
+        incoming().foundOwnerConsent == false &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/reports/$(incoming().lostReportId)) &&
+        exists(/databases/$(database)/documents/reports/$(incoming().foundReportId)) &&
+        get(/databases/$(database)/documents/reports/$(incoming().lostReportId)).data.ownerId == incoming().lostOwnerId &&
+        get(/databases/$(database)/documents/reports/$(incoming().foundReportId)).data.ownerId == incoming().foundOwnerId &&
+        get(/databases/$(database)/documents/reports/$(incoming().lostReportId)).data.reportType == 'lost' &&
+        get(/databases/$(database)/documents/reports/$(incoming().foundReportId)).data.reportType == 'found' &&
+        !(get(/databases/$(database)/documents/reports/$(incoming().lostReportId)).data.status in ['flagged', 'removed']) &&
+        !(get(/databases/$(database)/documents/reports/$(incoming().foundReportId)).data.status in ['flagged', 'removed']);
+
+      allow update: if isVerifiedUser() && isValidId(matchId) &&
+        isValidCandidateMatch(incoming(), matchId) &&
+        incoming().id == existing().id &&
+        incoming().lostReportId == existing().lostReportId &&
+        incoming().foundReportId == existing().foundReportId &&
+        incoming().lostOwnerId == existing().lostOwnerId &&
+        incoming().foundOwnerId == existing().foundOwnerId &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          // Tier 1: Admin override
+          isAdmin() ||
+          // Non-admin actions blocked once terminal state reached
+          (!(existing().stage in ['recovered', 'dismissed']) && (
+            // Action A: Attach verification questions ONCE (strictly when none exist, by the source report's owner)
+            ((existing().lostOwnerId == request.auth.uid || existing().foundOwnerId == request.auth.uid) &&
+              existing().verificationStatus == 'none' &&
+              existing().verificationQuestions.size() == 0 &&
+              incoming().stage == 'verification_requested' &&
+              incoming().verificationStatus == 'pending' &&
+              incoming().verificationQuestions.size() > 0 &&
+              'sealedAnswerEnvelope' in incoming() &&
+              incoming().sealedAnswerEnvelope.size() >= 20 &&
+              'verificationSourceReportId' in incoming() &&
+              incoming().verificationSourceReportId in [existing().lostReportId, existing().foundReportId] &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'stage', 'verificationSourceReportId', 'verificationQuestions', 'sealedAnswerEnvelope',
+                'verificationStatus', 'agentSummary', 'updatedAt'
+              ]) &&
+              get(/databases/$(database)/documents/reports/$(incoming().verificationSourceReportId)).data.ownerId == request.auth.uid) ||
+            // Action A2: Attach Gemini side-by-side visual comparison report
+            ((existing().lostOwnerId == request.auth.uid || existing().foundOwnerId == request.auth.uid) &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'visualComparison', 'agentSummary', 'updatedAt'
+              ])) ||
+            // Action B: Submit server-evaluated verification result (requires existing sealed challenge & server signature format)
+            ((existing().lostOwnerId == request.auth.uid || existing().foundOwnerId == request.auth.uid) &&
+              existing().verificationStatus in ['pending', 'failed'] &&
+              existing().verificationQuestions.size() > 0 &&
+              'sealedAnswerEnvelope' in existing() &&
+              existing().sealedAnswerEnvelope.size() >= 20 &&
+              'verificationSignature' in incoming() &&
+              incoming().verificationSignature.matches('^v1\\.[0-9]{10,16}\\.[A-Za-z0-9_\\-]{40,64}$') &&
+              incoming().verificationAttempts == existing().verificationAttempts + 1 &&
+              ((incoming().verificationStatus == 'passed' && incoming().stage in ['verification_passed', 'awaiting_consent']) ||
+               (incoming().verificationStatus == 'failed' && incoming().stage == 'verification_failed')) &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'stage', 'verificationAttempts', 'verificationStatus',
+                'verificationSummary', 'verificationSignature', 'agentSummary', 'updatedAt'
+              ])) ||
+            // Action C: Lost Owner records their own consent ONLY (after verification passed; handoff_ready requires BOTH)
+            (existing().lostOwnerId == request.auth.uid &&
+              existing().verificationStatus == 'passed' &&
+              incoming().foundOwnerConsent == existing().foundOwnerConsent &&
+              incoming().lostOwnerConsent == true &&
+              (incoming().foundOwnerConsent == true ? incoming().stage == 'handoff_ready' : incoming().stage == 'awaiting_consent') &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['lostOwnerConsent', 'stage', 'agentSummary', 'updatedAt'])) ||
+            // Action D: Found Owner records their own consent ONLY (after verification passed; handoff_ready requires BOTH)
+            (existing().foundOwnerId == request.auth.uid &&
+              existing().verificationStatus == 'passed' &&
+              incoming().lostOwnerConsent == existing().lostOwnerConsent &&
+              incoming().foundOwnerConsent == true &&
+              (incoming().lostOwnerConsent == true ? incoming().stage == 'handoff_ready' : incoming().stage == 'awaiting_consent') &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['foundOwnerConsent', 'stage', 'agentSummary', 'updatedAt'])) ||
+            // Action E: Complete recovery ONLY after mutual consent & handoff_ready
+            ((existing().lostOwnerId == request.auth.uid || existing().foundOwnerId == request.auth.uid) &&
+              existing().lostOwnerConsent == true &&
+              existing().foundOwnerConsent == true &&
+              existing().stage == 'handoff_ready' &&
+              incoming().stage == 'recovered' &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['stage', 'agentSummary', 'updatedAt'])) ||
+            // Action F: Dismiss candidate match
+            ((existing().lostOwnerId == request.auth.uid || existing().foundOwnerId == request.auth.uid) &&
+              incoming().stage == 'dismissed' &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['stage', 'agentSummary', 'updatedAt']))
+          ))
+        );
+      allow delete: if isValidId(matchId) && isAdmin();
+
+      // Mutual-Consent Contact Handoff Subcollection (Master Gate)
+      match /handoff/{participantId} {
+        allow get: if isVerifiedUser() && isValidId(matchId) && isValidId(participantId) && (
+          isAdmin() ||
+          isOwner(participantId) ||
+          (
+            get(/databases/$(database)/documents/matches/$(matchId)).data.lostOwnerConsent == true &&
+            get(/databases/$(database)/documents/matches/$(matchId)).data.foundOwnerConsent == true &&
+            (
+              get(/databases/$(database)/documents/matches/$(matchId)).data.lostOwnerId == request.auth.uid ||
+              get(/databases/$(database)/documents/matches/$(matchId)).data.foundOwnerId == request.auth.uid
+            )
+          )
+        );
+        allow list: if isVerifiedUser() && (
+          isAdmin() ||
+          (
+            get(/databases/$(database)/documents/matches/$(matchId)).data.lostOwnerConsent == true &&
+            get(/databases/$(database)/documents/matches/$(matchId)).data.foundOwnerConsent == true &&
+            (
+              get(/databases/$(database)/documents/matches/$(matchId)).data.lostOwnerId == request.auth.uid ||
+              get(/databases/$(database)/documents/matches/$(matchId)).data.foundOwnerId == request.auth.uid
+            )
+          )
+        );
+        allow create, update: if isVerifiedUser() && isValidId(matchId) && isValidId(participantId) &&
+          isOwner(participantId) &&
+          isValidMatchHandoffContact(incoming(), matchId, participantId) &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/matches/$(matchId)) &&
+          get(/databases/$(database)/documents/matches/$(matchId)).data.verificationStatus == 'passed' &&
+          (
+            (get(/databases/$(database)/documents/matches/$(matchId)).data.lostOwnerId == request.auth.uid &&
+             get(/databases/$(database)/documents/matches/$(matchId)).data.lostOwnerConsent == true) ||
+            (get(/databases/$(database)/documents/matches/$(matchId)).data.foundOwnerId == request.auth.uid &&
+             get(/databases/$(database)/documents/matches/$(matchId)).data.foundOwnerConsent == true)
+          );
+        allow delete: if false;
+      }
+
+      // Autonomous Recovery Agent Audit Log (Immutable, Master Gate)
+      match /agentEvents/{eventId} {
+        allow get: if isVerifiedUser() && isValidId(matchId) && isValidId(eventId) && (
+          isAdmin() ||
+          get(/databases/$(database)/documents/matches/$(matchId)).data.lostOwnerId == request.auth.uid ||
+          get(/databases/$(database)/documents/matches/$(matchId)).data.foundOwnerId == request.auth.uid
+        );
+        allow list: if isVerifiedUser() && (
+          isAdmin() ||
+          get(/databases/$(database)/documents/matches/$(matchId)).data.lostOwnerId == request.auth.uid ||
+          get(/databases/$(database)/documents/matches/$(matchId)).data.foundOwnerId == request.auth.uid
+        );
+        allow create: if isVerifiedUser() && isValidId(matchId) && isValidId(eventId) &&
+          isValidAgentEvent(incoming(), matchId) &&
+          incoming().createdAt == request.time &&
+          exists(/databases/$(database)/documents/matches/$(matchId)) &&
+          (
+            get(/databases/$(database)/documents/matches/$(matchId)).data.lostOwnerId == request.auth.uid ||
+            get(/databases/$(database)/documents/matches/$(matchId)).data.foundOwnerId == request.auth.uid ||
+            isAdmin()
+          );
+        allow update, delete: if false;
+      }
+    }
+
+    // User-Scoped Notifications (Anti-Spoofing & Admin Moderation Restriction)
+    match /notifications/{notificationId} {
+      allow get: if isVerifiedUser() && isValidId(notificationId) && (
+        existing().recipientId == request.auth.uid || isAdmin()
+      );
+      allow list: if isVerifiedUser() && (
+        resource.data.recipientId == request.auth.uid || isAdmin()
+      );
+      allow create: if isVerifiedUser() && isValidId(notificationId) &&
+        isValidNotification(incoming(), notificationId) &&
+        incoming().senderId == request.auth.uid &&
+        incoming().read == false &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (incoming().type != 'moderation_alert' || isAdmin()) && (
+          isAdmin() ||
+          incoming().recipientId == request.auth.uid ||
+          (
+            'matchId' in incoming() &&
+            isValidId(incoming().matchId) &&
+            exists(/databases/$(database)/documents/matches/$(incoming().matchId)) &&
+            (
+              get(/databases/$(database)/documents/matches/$(incoming().matchId)).data.lostOwnerId == request.auth.uid ||
+              get(/databases/$(database)/documents/matches/$(incoming().matchId)).data.foundOwnerId == request.auth.uid
+            ) &&
+            (
+              get(/databases/$(database)/documents/matches/$(incoming().matchId)).data.lostOwnerId == incoming().recipientId ||
+              get(/databases/$(database)/documents/matches/$(incoming().matchId)).data.foundOwnerId == incoming().recipientId
+            )
+          )
+        );
+      allow update: if isVerifiedUser() && isValidId(notificationId) &&
+        isValidNotification(incoming(), notificationId) &&
+        incoming().id == existing().id &&
+        incoming().recipientId == existing().recipientId &&
+        incoming().senderId == existing().senderId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (existing().recipientId == request.auth.uid || isAdmin()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['read', 'updatedAt']);
+      allow delete: if isVerifiedUser() && isValidId(notificationId) && (existing().recipientId == request.auth.uid || isAdmin());
+    }
+
+    // Suspicious Report Moderation Flags
+    match /moderationFlags/{flagId} {
+      allow get: if isVerifiedUser() && isValidId(flagId) && (
+        isAdmin() || existing().reporterId == request.auth.uid
+      );
+      allow list: if isAdmin();
+      allow create: if isVerifiedUser() && isValidId(flagId) &&
+        isValidModerationFlag(incoming(), flagId) &&
+        incoming().reporterId == request.auth.uid &&
+        incoming().status == 'open' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/reports/$(incoming().reportId));
+      allow update: if isAdmin() && isValidId(flagId) &&
+        isValidModerationFlag(incoming(), flagId) &&
+        incoming().id == existing().id &&
+        incoming().reportId == existing().reportId &&
+        incoming().reporterId == existing().reporterId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminDecision', 'updatedAt']);
+      allow delete: if isValidId(flagId) && isAdmin();
+    }
+  }
+}

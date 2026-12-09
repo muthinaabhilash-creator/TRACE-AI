@@ -1,0 +1,8 @@
+{
+  "name": "TRACE AI",
+  "description": "AI-powered Lost & Found Detective platform using multimodal visual fingerprinting, explainable hybrid matching, server-sealed ownership verification, and a controlled autonomous recovery agent.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

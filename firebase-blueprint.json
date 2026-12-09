@@ -1,0 +1,301 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user profile with isolated identity metadata.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "photoUrl": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "email", "createdAt", "updatedAt"]
+    },
+    "UserPrivateContact": {
+      "title": "UserPrivateContact",
+      "description": "Private contact preferences isolated from public documents.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "preferredContact": { "type": "string", "minLength": 3, "maxLength": 240 },
+        "preferredHandoffZone": { "type": "string", "maxLength": 160 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "preferredContact", "updatedAt"]
+    },
+    "ItemReport": {
+      "title": "ItemReport",
+      "description": "Public-safe lost or found item report with structured Gemini visual fingerprint and opaque server-sealed verification envelope.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reportType": { "type": "string", "enum": ["lost", "found"] },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerAlias": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "title": { "type": "string", "minLength": 3, "maxLength": 120 },
+        "category": {
+          "type": "string",
+          "enum": ["electronics", "bags", "wallets_ids", "keys", "accessories", "drinkware", "documents", "other"]
+        },
+        "description": { "type": "string", "minLength": 10, "maxLength": 1200 },
+        "eventDate": { "type": "string", "minLength": 8, "maxLength": 40 },
+        "approximateLocation": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "locationZone": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "publicIdentifyingMarks": { "type": "array", "description": "Max 10 observable public marks." },
+        "imagePreviewUrl": { "type": "string", "maxLength": 90000 },
+        "fingerprint": { "type": "object", "description": "Validated structured visual fingerprint from Gemini + user confirmation." },
+        "coordinates": { "type": "object", "description": "Optional approximate latitude/longitude coordinates for distance matching." },
+        "hasPrivateVerification": { "type": "boolean" },
+        "verificationQuestions": { "type": "array", "description": "Max 5 blind verification question prompts (never answers)." },
+        "sealedVerificationEnvelope": { "type": "string", "maxLength": 4500 },
+        "status": {
+          "type": "string",
+          "enum": ["open", "matched", "verifying", "consented", "recovered", "flagged", "removed"]
+        },
+        "flagCount": { "type": "integer" },
+        "moderationNotes": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "reportType",
+        "ownerId",
+        "ownerAlias",
+        "title",
+        "category",
+        "description",
+        "eventDate",
+        "approximateLocation",
+        "locationZone",
+        "publicIdentifyingMarks",
+        "fingerprint",
+        "hasPrivateVerification",
+        "status",
+        "flagCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PrivateVerificationDetails": {
+      "title": "PrivateVerificationDetails",
+      "description": "Owner-only undisclosed identifying marks strictly isolated from finders and other users.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reportId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "privateMarks": { "type": "array", "description": "Max 8 private owner-only marks." },
+        "privateNotes": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "reportId", "privateMarks", "privateNotes", "createdAt", "updatedAt"]
+    },
+    "CandidateMatch": {
+      "title": "CandidateMatch",
+      "description": "Explainable candidate match and recovery workflow record between one lost report and one found report.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "lostReportId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "foundReportId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "lostOwnerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "foundOwnerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "lostTitle": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "foundTitle": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "score": { "type": "number" },
+        "band": { "type": "string", "enum": ["strong_candidate", "moderate_candidate", "uncertain", "contradicted"] },
+        "scoreBreakdown": { "type": "object" },
+        "matchingSignals": { "type": "array" },
+        "contradictions": { "type": "array" },
+        "uncertainties": { "type": "array" },
+        "explanation": { "type": "string", "maxLength": 1200 },
+        "visualComparison": { "type": "object", "description": "Optional side-by-side Gemini visual comparison result." },
+        "stage": {
+          "type": "string",
+          "enum": [
+            "candidate",
+            "verification_requested",
+            "verification_passed",
+            "verification_failed",
+            "awaiting_consent",
+            "handoff_ready",
+            "recovered",
+            "dismissed"
+          ]
+        },
+        "verificationSourceReportId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "verificationQuestions": { "type": "array" },
+        "sealedAnswerEnvelope": { "type": "string", "maxLength": 4500 },
+        "verificationAttempts": { "type": "integer" },
+        "verificationStatus": { "type": "string", "enum": ["none", "pending", "passed", "failed"] },
+        "verificationSummary": { "type": "string", "maxLength": 600 },
+        "verificationSignature": { "type": "string", "maxLength": 200 },
+        "lostOwnerConsent": { "type": "boolean" },
+        "foundOwnerConsent": { "type": "boolean" },
+        "agentSummary": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "lostReportId",
+        "foundReportId",
+        "lostOwnerId",
+        "foundOwnerId",
+        "createdBy",
+        "lostTitle",
+        "foundTitle",
+        "score",
+        "band",
+        "scoreBreakdown",
+        "matchingSignals",
+        "contradictions",
+        "uncertainties",
+        "explanation",
+        "stage",
+        "verificationQuestions",
+        "verificationAttempts",
+        "verificationStatus",
+        "lostOwnerConsent",
+        "foundOwnerConsent",
+        "agentSummary",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "MatchHandoffContact": {
+      "title": "MatchHandoffContact",
+      "description": "Participant contact information strictly gated behind mutual consent on the parent match.",
+      "type": "object",
+      "properties": {
+        "participantId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "matchId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "contactDetails": { "type": "string", "minLength": 3, "maxLength": 240 },
+        "handoffNote": { "type": "string", "maxLength": 400 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["participantId", "matchId", "contactDetails", "updatedAt"]
+    },
+    "AgentEvent": {
+      "title": "AgentEvent",
+      "description": "Immutable autonomous recovery agent audit step bound to a match.",
+      "type": "object",
+      "properties": {
+        "matchId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "toolName": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "actionSummary": { "type": "string", "minLength": 1, "maxLength": 400 },
+        "stageAfter": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["matchId", "actorId", "toolName", "actionSummary", "stageAfter", "createdAt"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "User-scoped recovery and verification notification.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "recipientId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "matchId": { "type": "string", "maxLength": 128 },
+        "reportId": { "type": "string", "maxLength": 128 },
+        "type": {
+          "type": "string",
+          "enum": [
+            "match_found",
+            "verification_requested",
+            "verification_passed",
+            "consent_requested",
+            "handoff_ready",
+            "moderation_alert"
+          ]
+        },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "message": { "type": "string", "minLength": 1, "maxLength": 600 },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "recipientId", "senderId", "type", "title", "message", "read", "createdAt", "updatedAt"]
+    },
+    "ModerationFlag": {
+      "title": "ModerationFlag",
+      "description": "Suspicious report flag for admin moderation queue.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reportId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reporterId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reason": {
+          "type": "string",
+          "enum": ["suspicious_claim", "duplicate_spam", "inappropriate_image", "false_report", "pii_exposure"]
+        },
+        "details": { "type": "string", "minLength": 5, "maxLength": 600 },
+        "status": { "type": "string", "enum": ["open", "reviewed", "dismissed", "action_taken"] },
+        "adminDecision": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "reportId", "reporterId", "reason", "details", "status", "createdAt", "updatedAt"]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Trusted admin role assignment document.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-only and admin user profile records."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserPrivateContact" },
+      "description": "Owner-only private contact settings isolated from public reads."
+    },
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Trusted admin registry checked by Firestore security rules."
+    },
+    "/reports/{reportId}": {
+      "schema": { "$ref": "#/entities/ItemReport" },
+      "description": "Lost and found item reports with validated fingerprints and sealed verification envelopes."
+    },
+    "/reports/{reportId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/PrivateVerificationDetails" },
+      "description": "Strictly owner-only private verification clues hidden from finders and other users."
+    },
+    "/matches/{matchId}": {
+      "schema": { "$ref": "#/entities/CandidateMatch" },
+      "description": "Candidate matches and recovery state machines accessible only to match participants and admins."
+    },
+    "/matches/{matchId}/handoff/{participantId}": {
+      "schema": { "$ref": "#/entities/MatchHandoffContact" },
+      "description": "Contact information strictly gated behind mutual consent on the parent match."
+    },
+    "/matches/{matchId}/agentEvents/{eventId}": {
+      "schema": { "$ref": "#/entities/AgentEvent" },
+      "description": "Immutable autonomous recovery agent action audit log."
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/Notification" },
+      "description": "Recipient-scoped recovery notifications."
+    },
+    "/moderationFlags/{flagId}": {
+      "schema": { "$ref": "#/entities/ModerationFlag" },
+      "description": "Suspicious report moderation flags reviewed by admins."
+    }
+  }
+}
